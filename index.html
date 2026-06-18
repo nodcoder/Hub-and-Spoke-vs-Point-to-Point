@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mô Phỏng Mạng Lưới Logistics: Hub-and-Spoke vs Point-to-Point</title>
+    <style>
+        :root {
+            --primary: #2563eb;
+            --success: #16a34a;
+            --warning: #ea580c;
+            --danger: #dc2626;
+            --dark: #1e293b;
+            --light: #f8fafc;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #e2e8f0;
+            color: var(--dark);
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 25px;
+            border-bottom: 2px solid #e2e8f0;
+            padding-bottom: 15px;
+        }
+
+        h1 { margin: 0; color: var(--primary); font-size: 24px; }
+        p.subtitle { color: #64748b; margin: 5px 0 0 0; font-size: 14px; }
+
+        .main-layout {
+            display: grid;
+            grid-template-columns: 300px 1fr;
+            gap: 20px;
+        }
+
+        /* Bảng điều khiển */
+        .controls {
+            background: var(--light);
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #cbd5e1;
+        }
+
+        .control-group {
+            margin-bottom: 20px;
+        }
+
+        label {
+            display: block;
+            font-weight: bold;
+            margin-bottom: 8px;
+            font-size: 14px;
+        }
+
+        select, input[type="range"] {
+            width: 100%;
+            padding: 8px;
+            border-radius: 6px;
+            border: 1px solid #cbd5e1;
+            box-sizing: border-box;
+        }
+
+        /* Khu vực hiển thị Trạng thái */
+        .status-panel {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 6px;
+            text-align: center;
+            font-weight: bold;
+            transition: all 0.3s ease;
+        }
+
+        .status-HEALTHY { background-color: #dcfce7; color: var(--success); border: 2px solid var(--success); }
+        .status-DEGRADED { background-color: #ffedd5; color: var(--warning); border: 2px solid var(--warning); }
+        .status-CRITICAL { background-color: #fee2e2; color: var(--danger); border: 2px solid var(--danger); }
+
+        .metrics {
+            margin-top: 15px;
+            font-size: 13px;
+            text-align: left;
+            background: rgba(255,255,255,0.7);
+            padding: 10px;
+            border-radius: 4px;
+        }
+
+        /* Khu vực hiển thị Đồ thị */
+        .visualization {
+            position: relative;
+            background: #0f172a;
+            border-radius: 8px;
+            overflow: hidden;
+            min-height: 500px;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .instruction-box {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 8px 12px;
+            border-radius: 4px;
+            font-size: 12px;
+            pointer-events: none;
+        }
+
+        .btn-reset {
+            width: 100%;
+            background: var(--dark);
+            color: white;
+            border: none;
+            padding: 10px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            margin-top: 10px;
+        }
+        .btn-reset:hover { opacity: 0.9; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>Mô Phỏng Cơ Chế Hoạt Động & Khả Năng Chịu Lỗi Mạng Lưới</h1>
+        <p class="subtitle">Bài thực hành dành cho sinh viên Logistics & Quản lý Chuỗi cung ứng</p>
+    </header>
+
+    <div class="main-layout">
+        <!-- Bên trái: Bộ điều khiển và tính toán -->
+        <div class="controls">
+            <div class="control-group">
+                <label for="modelSelect">1. Chọn Mô Hình Mạng Lưới</label>
+                <select id="modelSelect">
+                    <option value="hub-spoke">Hub-and-Spoke (Trục & Nan hoa)</option>
+                    <option value="point-point">Point-to-Point (Điểm - Đến - Điểm)</option>
+                </select>
+            </div>
+
+            <div class="control-group">
+                <label id="nodeLabel" for="nodeSlider">2. Số Lượng Nút (Điểm): 6</label>
+                <input type="range" id="nodeSlider" min="3" max="10" value="6">
+            </div>
+
+            <button class="btn-reset" id="resetBtn">Khôi Phục Hệ Thống</button>
+
+            <!-- Bảng tính toán logic tự động -->
+            <div id="statusBox" class="status-panel status-HEALTHY">
+                <div id="statusText" style="font-size: 18px;">HEALTHY</div>
+                <div style="font-size: 11px; font-weight: normal; margin-top: 2px;">Hệ thống chạy 100% công suất</div>
+                
+                <div class="metrics">
+                    <strong>Cơ sở tính toán toán học:</strong><br>
+                    - Tổng số tuyến thiết kế: <span id="mTotal">0</span><br>
+                    - Số tuyến đang lỗi: <span id="mFailed">0</span><br>
+                    - Số tuyến còn chạy: <span id="mActive">0</span><br>
+                    - Tỷ lệ kết nối: <span id="mRatio">100%</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bên phải: Canvas vẽ mạng lưới trực quan -->
+        <div class="visualization">
+            <canvas id="networkCanvas"></canvas>
+            <div class="instruction-box">
+                💡 <strong>Hướng dẫn thực hành:</strong> Click chuột vào bất kỳ Nút nào để "ĐÁNH SẬP" nút đó và xem phản ứng của hệ thống.
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('networkCanvas');
+    const ctx = canvas.getContext('2d');
+    const modelSelect = document.getElementById('modelSelect');
+    const nodeSlider = document.getElementById('nodeSlider');
+    const nodeLabel = document.getElementById('nodeLabel');
+    const resetBtn = document.getElementById('resetBtn');
+
+    const statusBox = document.getElementById('statusBox');
+    const statusText = document.getElementById('statusText');
+    const mTotalText = document.getElementById('mTotal');
+    const mFailedText = document.getElementById('mFailed');
+    const mActiveText = document.getElementById('mActive');
+    const mRatioText = document.getElementById('mRatio');
+
+    let nodes = [];
+    let brokenNodes = new Set();
+
+    // Tự động điều chỉnh kích thước Canvas phù hợp độ phân giải
+    function resizeCanvas() {
+        canvas.width = canvas.parentElement.clientWidth;
+        canvas.height = canvas.parentElement.clientHeight || 500;
+        generateNodes();
+    }
+
+    // Khởi tạo tọa độ các nút
+    function generateNodes() {
+        nodes = [];
+        brokenNodes.clear();
+        const numNodes = parseInt(nodeSlider.value);
+        const centerX = canvas.width / 2;
+        const centerY = canvas.height / 2;
+        const radius = Math.min(centerX, centerY) - 60;
+
+        if (modelSelect.value === 'hub-spoke') {
+            // Nút trung tâm (Hub)
+            nodes.push({ id: 0, x: centerX, y: centerY, label: "HUB TRUNG TÂM", isHub: true });
+            // Các nút vệ tinh (Spokes)
+            for (let i = 1; i < numNodes; i++) {
+                const angle = (i - 1) * (2 * Math.PI / (numNodes - 1));
+                nodes.push({
+                    id: i,
+                    x: centerX + radius * Math.cos(angle),
+                    y: centerY + radius * Math.sin(angle),
+                    label: `Điểm vệ tinh ${i}`,
+                    isHub: false
+                });
+            }
+        } else {
+            // Point to Point xếp đều theo vòng tròn
+            for (let i = 0; i < numNodes; i++) {
+                const angle = i * (2 * Math.PI / numNodes);
+                nodes.push({
+                    id: i,
+                    x: centerX + radius * Math.cos(angle),
+                    y: centerY + radius * Math.sin(angle),
+                    label: `Trạm ${i + 1}`,
+                    isHub: false
+                });
+            }
+        }
+        updateSystem();
+    }
+
+    // Tính toán trạng thái hệ thống dựa trên Logic bài học
+    function updateSystem() {
+        const numNodes = nodes.length;
+        const isHubSpoke = modelSelect.value === 'hub-spoke';
+        
+        let totalRoutes = 0;
+        let activeRoutes = 0;
+        let failedRoutes = 0;
+
+        // 1. Tính toán số lượng tuyến đường theo lý thuyết đồ thị
+        if (isHubSpoke) {
+            totalRoutes = numNodes - 1;
+            const isHubBroken = brokenNodes.has(0);
+            
+            if (isHubBroken) {
+                activeRoutes = 0;
+                failedRoutes = totalRoutes;
+            } else {
+                // Mỗi nút vệ tinh hỏng làm mất 1 tuyến nối về Hub
+                failedRoutes = 0;
+                for(let i=1; i<numNodes; i++) {
+                    if(brokenNodes.has(i)) failedRoutes++;
+                }
+                activeRoutes = totalRoutes - failedRoutes;
+            }
+        } else {
+            totalRoutes = (numNodes * (numNodes - 1)) / 2;
+            // Đếm số tuyến còn chạy được giữa các nút không bị hỏng
+            let activeNodesCount = 0;
+            for(let i=0; i<numNodes; i++) {
+                if(!brokenNodes.has(i)) activeNodesCount++;
+            }
+            activeRoutes = (activeNodesCount * (activeNodesCount - 1)) / 2;
+            failedRoutes = totalRoutes - activeRoutes;
+        }
+
+        const ratio = totalRoutes > 0 ? Math.round((activeRoutes / totalRoutes) * 100) : 0;
+
+        // 2. Thuật toán gán nhãn Trạng thái hệ thống (Cốt lõi logic)
+        statusBox.className = "status-panel";
+        if (brokenNodes.size === 0) {
+            statusBox.classList.add("status-HEALTHY");
+            statusText.innerText = "HEALTHY";
+        } else if (isHubSpoke && brokenNodes.has(0)) {
+            // Đánh vào Hub trung tâm gây sập toàn diện
+            statusBox.classList.add("status-CRITICAL");
+            statusText.innerText = "CRITICAL: System Wide Failure";
+        } else if (activeRoutes === 0 && totalRoutes > 0) {
+            statusBox.classList.add("status-CRITICAL");
+            statusText.innerText = "CRITICAL: System Wide Failure";
+        } else {
+            // Point-to-point hoặc hỏng nhẹ vệ tinh của Hub-spoke
+            statusBox.classList.add("status-DEGRADED");
+            statusText.innerText = "DEGRADED: Partial Failure";
+        }
+
+        // Cập nhật số liệu hiển thị cho sinh viên
+        mTotalText.innerText = totalRoutes;
+        mFailedText.innerText = failedRoutes;
+        mActiveText.innerText = activeRoutes;
+        mRatioText.innerText = ratio + "%";
+
+        drawNetwork();
+    }
+
+    // Hàm vẽ mạng lưới lên Canvas
+    function drawNetwork() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const isHubSpoke = modelSelect.value === 'hub-spoke';
+
+        // Vẽ các tuyến đường (Cạnh) trước
+        ctx.lineWidth = 2;
+        if (isHubSpoke) {
+            const hub = nodes[0];
+            for (let i = 1; i < nodes.length; i++) {
+                const spoke = nodes[i];
+                const isLineBroken = brokenNodes.has(0) || brokenNodes.has(i);
+                
+                ctx.beginPath();
+                ctx.moveTo(hub.x, hub.y);
+                ctx.lineTo(spoke.x, spoke.y);
+                ctx.strokeStyle = isLineBroken ? 'rgba(220, 38, 38, 0.2)' : 'rgba(34, 197, 94, 0.6)';
+                ctx.setLineDash(isLineBroken ? [5, 5] : []);
+                ctx.stroke();
+            }
+        } else {
+            // Duyệt tổ hợp vẽ Point to Point
+            for (let i = 0; i < nodes.length; i++) {
+                for (let j = i + 1; j < nodes.length; j++) {
+                    const isLineBroken = brokenNodes.has(i) || brokenNodes.has(j);
+                    ctx.beginPath();
+                    ctx.moveTo(nodes[i].x, nodes[i].y);
+                    ctx.lineTo(nodes[j].x, nodes[j].y);
+                    ctx.strokeStyle = isLineBroken ? 'rgba(220, 38, 38, 0.1)' : 'rgba(34, 197, 94, 0.5)';
+                    ctx.setLineDash(isLineBroken ? [5, 5] : []);
+                    ctx.stroke();
+                }
+            }
+        }
+        ctx.setLineDash([]); // Reset nét liền
+
+        // Vẽ các Nút (Địa điểm cảng/Sân bay)
+        nodes.forEach(node => {
+            const isBroken = brokenNodes.has(node.id);
+            
+            // Đổ bóng và vẽ hình tròn đại diện nút
+            ctx.beginPath();
+            ctx.arc(node.x, node.y, node.isHub ? 22 : 16, 0, 2 * Math.PI);
+            ctx.fillStyle = isBroken ? varColor('--danger') : (node.isHub ? varColor('--primary') : '#475569');
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+
+            // Vẽ nhãn văn bản tên nút
+            ctx.fillStyle = '#ffffff';
+            ctx.font = node.isHub ? 'bold 12px sans-serif' : '11px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(node.isHub ? "HUB" : node.id, node.x, node.y + 4);
+
+            // Tên hiển thị bên ngoài nút
+            ctx.fillStyle = isBroken ? varColor('--danger') : '#94a3b8';
+            ctx.font = '11px sans-serif';
+            ctx.fillText(node.label + (isBroken ? ' (SẬP)' : ''), node.x, node.y + (node.isHub ? 36 : 30));
+        });
+    }
+
+    // Hàm phụ trợ lấy mã màu CSS biến động
+    function varColor(name) {
+        return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    }
+
+    // Bắt sự kiện Click của người dùng lên các Nút để phá hủy/khôi phục
+    canvas.addEventListener('click', function(e) {
+        const rect = canvas.getBoundingClientRect();
+        const clickX = e.clientX - rect.left;
+        const clickY = e.clientY - rect.top;
+
+        nodes.forEach(node => {
+            const distance = Math.sqrt((clickX - node.x)**2 + (clickY - node.y)**2);
+            const clickRadius = node.isHub ? 25 : 20;
+            
+            if (distance < clickRadius) {
+                if (brokenNodes.has(node.id)) {
+                    brokenNodes.delete(node.id);
+                } else {
+                    brokenNodes.add(node.id);
+                }
+                updateSystem();
+            }
+        });
+    });
+
+    // Lắng nghe thay đổi cấu hình từ giảng viên/sinh viên
+    modelSelect.addEventListener('change', generateNodes);
+    nodeSlider.addEventListener('input', () => {
+        nodeLabel.innerText = `2. Số Lượng Nút (Điểm): ${nodeSlider.value}`;
+        generateNodes();
+    });
+    resetBtn.addEventListener('click', generateNodes);
+
+    // Chạy khởi tạo ban đầu
+    window.addEventListener('resize', resizeCanvas);
+    window.addEventListener('DOMContentLoaded', resizeCanvas);
+</script>
+
+</body>
+</html>
